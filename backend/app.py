@@ -1,45 +1,77 @@
 import os
+from contextlib import asynccontextmanager
+
+import psycopg
+from psycopg.rows import dict_row
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-app = FastAPI()
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://taskuser:taskpass@localhost:5432/tasks")
+APP_ENV = os.getenv("APP_ENV", "local")
+
+
+def get_conn():
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    with get_conn() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS tasks (
+                id SERIAL PRIMARY KEY,
+                title TEXT NOT NULL,
+                completed BOOLEAN NOT NULL DEFAULT FALSE
+            )
+        """)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
 
 class TaskIn(BaseModel):
     title: str
     completed: bool = False
 
-tasks: dict[int, dict] = {}
-next_id = 1
-
-@app.get("/tasks")
-def list_tasks():
-    return list(tasks.values())
-
-@app.post("/tasks", status_code=201)
-def create_task(t: TaskIn):
-    global next_id
-    task = {"id": next_id, **t.model_dump()}
-    tasks[next_id] = task
-    next_id += 1
-    return task
-
-@app.put("/tasks/{task_id}")
-def update_task(task_id: int, t: TaskIn):
-    if task_id not in tasks:
-        raise HTTPException(404, "Task not found")
-    tasks[task_id] = {"id": task_id, **t.model_dump()}
-    return tasks[task_id]
-
-@app.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: int):
-    if tasks.pop(task_id, None) is None:
-        raise HTTPException(404, "Task not found")
-
-    
-APP_ENV = os.getenv("APP_ENV", "local")
 
 @app.get("/health")
 def health():
     return {"status": "ok", "env": APP_ENV}
+
+
+@app.get("/tasks")
+def list_tasks():
+    with get_conn() as conn:
+        return conn.execute("SELECT id, title, completed FROM tasks ORDER BY id").fetchall()
+
+
+@app.post("/tasks", status_code=201)
+def create_task(t: TaskIn):
+    with get_conn() as conn:
+        return conn.execute(
+            "INSERT INTO tasks (title, completed) VALUES (%s, %s) RETURNING id, title, completed",
+            (t.title, t.completed),
+        ).fetchone()
+
+
+@app.put("/tasks/{task_id}")
+def update_task(task_id: int, t: TaskIn):
+    with get_conn() as conn:
+        row = conn.execute(
+            "UPDATE tasks SET title = %s, completed = %s WHERE id = %s RETURNING id, title, completed",
+            (t.title, t.completed, task_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Task not found")
+    return row
+
+
+@app.delete("/tasks/{task_id}", status_code=204)
+def delete_task(task_id: int):
+    with get_conn() as conn:
+        row = conn.execute("DELETE FROM tasks WHERE id = %s RETURNING id", (task_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Task not found")
