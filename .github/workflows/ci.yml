@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Build and start API + PostgreSQL
+        run: docker compose up -d --build --wait
+
+      - name: Test /health
+        run: curl -f --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8000/health
+
+      - name: Test CRUD
+        run: |
+          curl -f -X POST http://localhost:8000/tasks \
+            -H "Content-Type: application/json" \
+            -d '{"title": "CI test"}'
+          curl -f http://localhost:8000/tasks | grep "CI test"
+
+      - name: Show API logs on failure
+        if: failure()
+        run: docker compose logs api
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v
