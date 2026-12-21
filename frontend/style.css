@@ -1,0 +1,5 @@
+body { font-family: sans-serif; max-width: 500px; margin: 40px auto; }
+form { display: flex; gap: 8px; }
+input#title { flex: 1; padding: 8px; }
+li { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.done { text-decoration: line-through; color: gray; }
