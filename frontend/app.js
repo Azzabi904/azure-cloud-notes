@@ -9,8 +9,9 @@ async function load() {
     const li = document.createElement("li");
     li.innerHTML = `
       <input type="checkbox" ${t.completed ? "checked" : ""}>
-      <span class="${t.completed ? "done" : ""}">${t.title}</span>
+      <span class="${t.completed ? "done" : ""}"></span>
       <button>🗑</button>`;
+    li.querySelector("span").textContent = t.title;
     li.querySelector("input").onchange = (e) =>
       update(t.id, t.title, e.target.checked);
     li.querySelector("button").onclick = () => remove(t.id);
