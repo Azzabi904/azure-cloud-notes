@@ -1,3 +1,4 @@
+import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -35,3 +36,10 @@ def update_task(task_id: int, t: TaskIn):
 def delete_task(task_id: int):
     if tasks.pop(task_id, None) is None:
         raise HTTPException(404, "Task not found")
+
+    
+APP_ENV = os.getenv("APP_ENV", "local")
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "env": APP_ENV}
